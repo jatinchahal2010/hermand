@@ -1,0 +1,94 @@
+name: Build, Test & Release Hermes VM APK
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to publish APK under (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+      include_qemu_libs:
+        description: "Bundle Termux ARM64 libqemu.so + deps into APK"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-test-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Bundle QEMU ARM64 engine & shared libs
+        if: ${{ github.event.inputs.include_qemu_libs != 'false' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf dpkg
+          python3 scripts/fetch-qemu-android.py
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest -PgithubRepo="${{ github.repository }}"
+
+      - name: Run Android Lint
+        run: gradle lintDebug -PgithubRepo="${{ github.repository }}"
+
+      - name: Build Debug & Release APKs
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '0.1.0' }}"
+          VER="${TAG#v}"
+          gradle assembleDebug assembleRelease             -PgithubRepo="${{ github.repository }}"             -PversionName="$VER"             -PversionCode="${{ github.run_number }}"
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: hermes-vm-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload test & lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hermes-vm-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+
+      - name: Publish APK to GitHub Releases
+        if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: "Hermes VM APK (${{ github.event.inputs.release_tag || github.ref_name }})"
+          generate_release_notes: true
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release*.apk

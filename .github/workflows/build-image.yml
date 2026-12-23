@@ -1,0 +1,61 @@
+name: Build Debian 13 Hermes VM Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to publish VM images under"
+        required: false
+        default: "vm-v1"
+      run_boot_test:
+        description: "Run headless QEMU TCG boot smoke test"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "vm-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  bake-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install host virtualization & image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y             qemu-utils qemu-system-arm qemu-user-static binfmt-support             qemu-efi-aarch64 cloud-guest-utils e2fsprogs curl
+
+      - name: Bake Debian 13 ARM64 + Hermes images
+        run: |
+          chmod +x scripts/bake-image.sh
+          sudo scripts/bake-image.sh vm-artifacts
+          sudo chown -R "$USER:$USER" vm-artifacts
+
+      - name: Headless QEMU boot smoke test
+        if: ${{ github.event.inputs.run_boot_test != 'false' }}
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 150 qemu-system-aarch64             -machine virt             -cpu max,pauth-impdef=on             -accel tcg,thread=multi             -smp 2 -m 1024             -nographic -no-reboot             -bios vm-artifacts/QEMU_EFI.fd             -drive if=virtio,file=vm-artifacts/hermes-debian13-arm64.qcow2,format=qcow2,snapshot=on             -drive if=virtio,file=vm-artifacts/hermes-memory.qcow2,format=qcow2,snapshot=on             -netdev user,id=net0             -device virtio-net-pci,netdev=net0             > vm-artifacts/boot-smoke.log 2>&1
+          echo "=== Tail of boot smoke log ==="
+          tail -n 60 vm-artifacts/boot-smoke.log
+
+      - name: Publish VM images to GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: "Hermes VM Images (${{ github.event.inputs.release_tag || github.ref_name }})"
+          make_latest: "true"
+          generate_release_notes: true
+          files: |
+            vm-artifacts/hermes-debian13-arm64.qcow2
+            vm-artifacts/hermes-memory.qcow2
+            vm-artifacts/QEMU_EFI.fd
+            vm-artifacts/SHA256SUMS.txt
