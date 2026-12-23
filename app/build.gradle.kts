@@ -13,6 +13,7 @@ val releaseKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeI
 android {
     namespace = "com.hermesvm"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.hermesvm"
