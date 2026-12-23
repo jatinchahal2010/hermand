@@ -177,7 +177,6 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
 
-cat > "${MNT}/etc/systemd/system/-cdp.service" <<'EOF'
 [Unit]
 Description=Headless Chromium CDP for Hermes Browser Use
 After=network-online.target
@@ -196,7 +195,6 @@ EOF
 cat > "${MNT}/etc/systemd/system/hermes-gateway.service" <<'EOF'
 [Unit]
 Description=Hermes Agent Gateway
-After=network-online.target hermes-mem-init.service -cdp.service
 Wants=network-online.target
 
 [Service]
@@ -264,7 +262,6 @@ RestartSec=2
 WantedBy=multi-user.target
 EOF
 
-chroot "$MNT" systemctl enable     systemd-networkd.service     docker.service     ssh.service     hermes-mem-init.service     -cdp.service     hermes-gateway.service     hermes-dashboard.service     hermes-fwd-dashboard.service     hermes-fwd-webapp.service
 
 # Remove static qemu helper from guest image
 rm -f "${MNT}/usr/bin/qemu-aarch64-static"
