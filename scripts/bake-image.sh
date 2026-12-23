@@ -177,20 +177,6 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
 
-[Unit]
-Description=Headless Chromium CDP for Hermes Browser Use
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 about:blank
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
 
 cat > "${MNT}/etc/systemd/system/hermes-gateway.service" <<'EOF'
 [Unit]
